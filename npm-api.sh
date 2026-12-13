@@ -6,7 +6,7 @@
 #   NPM api https://github.com/NginxProxyManager/nginx-proxy-manager/tree/develop/backend/schema
 #           https://github.com/NginxProxyManager/nginx-proxy-manager/tree/develop/backend/schema/components
 
-VERSION="3.7.1"
+VERSION="3.7.2"
 
 #################################
 # This script allows you to manage Nginx Proxy Manager via the API. It provides
@@ -660,6 +660,7 @@ show_help() {
   help_row "  --host-delete  ${COLOR_CYAN}🆔${CoR}" "Delete Proxy host by ${COLOR_YELLOW}ID${CoR}"
   help_row "  --host-update  ${COLOR_CYAN}🆔${CoR} ${COLOR_CYAN}[field]=value${CoR}" "Update One specific field of an existing proxy host by ${COLOR_YELLOW}ID${CoR}"
   echo -e "                                          (eg., --host-update 42 forward_host=foobar.local)${CoR}"
+  echo -e "                                          (domain_names=a.com,b.com sets the full list; locations and meta take JSON)"
   echo ""
   help_row "  --host-acl-enable  ${COLOR_CYAN}🆔${CoR} ${COLOR_CYAN}access_list_id${CoR}" "Enable ACL for Proxy host by ${COLOR_YELLOW}ID${CoR} with Access List ID"
   help_row "  --host-acl-disable ${COLOR_CYAN}🆔${CoR}" "Disable ACL for Proxy host by ${COLOR_YELLOW}ID${CoR}"
@@ -695,6 +696,9 @@ show_help() {
   help_row "       --forward-scheme ${COLOR_GREY}http|https${CoR}" "Scheme (default: http)"
   help_row "       --http-code      ${COLOR_GREY}301|302|307...${CoR}" "HTTP redirect code (default: 301)"
   help_row "       --preserve-path  ${COLOR_GREY}true|false${CoR}" "Keep URI path (default: false)"
+  help_row "       --block-exploits ${COLOR_GREY}true|false${CoR}" "Block common exploits (default: $(colorize_boolean "$BLOCK_EXPLOITS"))"
+  help_row "       --advanced-config ${COLOR_GREY}string${CoR}" "Custom nginx config"
+  echo -e "     Existing domain: updated in place, only the options given change (other domains and SSL kept)"
   help_row "  --redirect-host-enable  ${COLOR_CYAN}🆔${CoR}" "Enable Redirection Host by ${COLOR_YELLOW}ID${CoR}"
   help_row "  --redirect-host-disable ${COLOR_CYAN}🆔${CoR}" "Disable Redirection Host by ${COLOR_YELLOW}ID${CoR}"
   help_row "  --redirect-host-delete  ${COLOR_CYAN}🆔${CoR}" "Delete Redirection Host by ${COLOR_YELLOW}ID${CoR}"
@@ -730,6 +734,7 @@ show_help() {
   help_row "       --hsts ${COLOR_GREY}true|false${CoR}" "Enable HSTS (default: false)"
   help_row "       --hsts-subdomains ${COLOR_GREY}true|false${CoR}" "HSTS subdomains (default: false)"
   help_row "       --advanced-config ${COLOR_GREY}string${CoR}" "Custom nginx config"
+  echo -e "     Existing domain: updated in place, only the options given change (other domains kept)"
   help_row "  --dead-host-enable  ${COLOR_CYAN}🆔${CoR}" "Enable Dead Host by ${COLOR_YELLOW}ID${CoR}"
   help_row "  --dead-host-disable ${COLOR_CYAN}🆔${CoR}" "Disable Dead Host by ${COLOR_YELLOW}ID${CoR}"
   help_row "  --dead-host-delete  ${COLOR_CYAN}🆔${CoR}" "Delete Dead Host by ${COLOR_YELLOW}ID${CoR}"
@@ -746,14 +751,18 @@ show_help() {
   echo -e "                                           • ${COLOR_YELLOW}--users \"user1,user2\"${CoR}        List of users (comma-separated)"
   echo -e "                                           • ${COLOR_YELLOW}--allow \"ip1,ip2\"${CoR}            List of allowed IPs/ranges"
   echo -e "                                           • ${COLOR_YELLOW}--deny \"ip1,ip2\"${CoR}             List of denied IPs/ranges"
+  echo -e "                                           • ${COLOR_YELLOW}--auth user password${CoR}         Add one user (password on the command line)"
+  echo -e "                                           • ${COLOR_YELLOW}--access allow|deny ip${CoR}       Add one IP rule"
   help_row "  --access-list-delete ${COLOR_CYAN}🆔${CoR}" "Delete Access List by access ID"
   help_row "  --access-list-update ${COLOR_CYAN}🆔${CoR}" "Update Access List by access ID with options:"
   echo -e "                                           • ${COLOR_YELLOW}--name \"new_name\"${CoR}            New name for the access list"
   echo -e "                                           • ${COLOR_YELLOW}--satisfy [any|all]${CoR}          Update satisfaction mode"
   echo -e "                                           • ${COLOR_YELLOW}--pass-auth [true|false]${CoR}     Update password authentication"
-  echo -e "                                           • ${COLOR_YELLOW}--users \"user1,user2\"${CoR}        Update list of users"
-  echo -e "                                           • ${COLOR_YELLOW}--allow \"ip1,ip2\"${CoR}            Update allowed IPs/ranges"
-  echo -e "                                           • ${COLOR_YELLOW}--deny \"ip1,ip2\"${CoR}             Update denied IPs/ranges\n"
+  echo -e "                                           • ${COLOR_YELLOW}--users \"user1,user2\"${CoR}        Add users, or change their password"
+  echo -e "                                           • ${COLOR_YELLOW}--remove-users \"u1,u2\"${CoR}       Remove users"
+  echo -e "                                           • ${COLOR_YELLOW}--allow \"ip1,ip2\"${CoR}            Add allowed IPs/ranges (a known IP switches to allow)"
+  echo -e "                                           • ${COLOR_YELLOW}--deny \"ip1,ip2\"${CoR}             Add denied IPs/ranges (a known IP switches to deny)"
+  echo -e "                                           • ${COLOR_YELLOW}--remove \"ip1,ip2\"${CoR}           Remove IP rules\n"
   #echo -e "\n    ${COLOR_CYAN}🆔${CoR} = ID Host Proxy"
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
   help_row "  --examples" "${COLOR_ORANGE}🔖 ${CoR}Examples ${COLOR_GREY}commands, more explicits${CoR}"
@@ -959,6 +968,9 @@ examples_cli() {
   echo -e "${COLOR_GREY}  # Update access list with new allow rules${CoR}"
   echo -e "  $0 --access-list-update 123 --allow \"172.0.0.0/8,10.0.0.0/8\""
   echo
+  echo -e "${COLOR_GREY}  # Remove an IP rule and a user (a known IP given to --deny switches to deny)${CoR}"
+  echo -e "  $0 --access-list-update 123 --remove \"10.0.0.0/8\" --remove-users \"bob\""
+  echo
   echo -e "${COLOR_GREY}  # Delete access list${CoR}"
   echo -e "  $0 --access-list-delete 123"
 
@@ -970,6 +982,7 @@ examples_cli() {
   echo -e "  $0 --host-create example.com -i 192.168.1.10 -p 8080 -a 'proxy_set_header X-Real-IP \$remote_addr;'"
   echo -e "${COLOR_GREY}  # Update specific field of existing host${CoR}"
   echo -e "  $0 --host-update 42 forward_host=new.example.com"
+  echo -e "  $0 --host-update 42 domain_names=app.example.com,www.app.example.com"
 
   echo -e "\n${COLOR_GREEN}⚙️ Advanced Configuration:${CoR}"
   echo -e "${COLOR_GREY}  # Create host with all options${CoR}"
@@ -2138,10 +2151,12 @@ host_list_full() {
   RESPONSE=$(curl -s -X GET "$BASE_URL/nginx/proxy-hosts" \
     -H @<(auth_header))
 
-  echo "$RESPONSE" | jq -c '.[]' | while read -r proxy; do
-    echo "$proxy" | jq .
-  done
-  echo ""
+  # One JSON array (also when there is no host), so the output can be piped to jq as is
+  if ! jq -e 'type == "array"' <<<"$RESPONSE" >/dev/null 2>&1; then
+    echo -e " ⛔ ${COLOR_RED}Unable to retrieve proxy hosts: $(jq -r '.error.message // empty' <<<"$RESPONSE" 2>/dev/null || true)${CoR}" >&2
+    exit 1
+  fi
+  jq . <<<"$RESPONSE"
   exit 0
 }
 
@@ -2272,6 +2287,10 @@ create_or_update_redirect_host() {
     echo -e "\n ${COLOR_CYAN}🔄${CoR} Updating redirect host: ${COLOR_GREEN}$DOMAIN_NAMES${CoR}"
     METHOD="PUT"
     URL="$BASE_URL/nginx/redirection-hosts/$REDIRECT_ID"
+    # NPM patches every field sent: keep extra domains, SSL, meta and any option not passed
+    DATA=$(drop_unset_fields "$(jq -c 'del(.domain_names, .meta)' <<<"$DATA")" \
+      forward_scheme:--forward-scheme forward_http_code:--http-code preserve_path:--preserve-path \
+      block_exploits:--block-exploits advanced_config:--advanced-config)
   else
     echo -e "\n ${COLOR_CYAN}🔀${CoR} Creating redirect host: ${COLOR_GREEN}$DOMAIN_NAMES${CoR} → ${COLOR_YELLOW}$FORWARD_DOMAIN${CoR}"
     METHOD="POST"
@@ -2810,7 +2829,8 @@ create_or_update_dead_host() {
     echo -e "\n ${COLOR_CYAN}🔄${CoR} Updating dead host: ${COLOR_GREEN}$DOMAIN_NAMES${CoR}"
     METHOD="PUT"
     URL="$BASE_URL/nginx/dead-hosts/$DEAD_ID"
-    DATA=$(drop_unset_fields "$(jq -c 'del(.meta)' <<<"$DATA")" certificate_id:--cert-id \
+    # domain_names left out: a PUT with [domain] would drop the host's other domains
+    DATA=$(drop_unset_fields "$(jq -c 'del(.domain_names, .meta)' <<<"$DATA")" certificate_id:--cert-id \
       ssl_forced:--ssl-forced http2_support:--http2 hsts_enabled:--hsts hsts_subdomains:--hsts-subdomains \
       advanced_config:--advanced-config)
   else
@@ -3010,6 +3030,10 @@ host_update() {
     echo -e "  ⛔ ${COLOR_RED}ERROR:${CoR} Failed to fetch current proxy configuration."
     exit 1
   fi
+  if ! jq -e '.id' <<<"$CURRENT_DATA" >/dev/null 2>&1; then
+    echo -e "  ⛔ ${COLOR_RED}ERROR:${CoR} Proxy host 🆔 $HOST_ID not found."
+    exit 1
+  fi
 
   #  3) Check if the requested field is editable
   FILTERED_DATA=$(echo "$CURRENT_DATA" | jq '{
@@ -3039,16 +3063,50 @@ host_update() {
     exit 1
   fi
 
-  #  4) Modifier la configuration
-  if [ "$FIELD" = "forward_port" ]; then
-    UPDATED_DATA=$(echo "$FILTERED_DATA" |
-      jq --argjson newVal "$(echo "$NEW_VALUE" | jq -R 'tonumber? // 0')" \
-        '.forward_port = $newVal')
-  else
-    UPDATED_DATA=$(echo "$FILTERED_DATA" |
-      jq --arg newVal "$NEW_VALUE" \
-        ".$FIELD = \$newVal")
-  fi
+  #  4) Build the new value with the type NPM expects (its schemas reject a string for an array)
+  local json_value
+  case "$FIELD" in
+  forward_port | access_list_id | certificate_id)
+    if [[ ! "$NEW_VALUE" =~ ^[0-9]+$ ]]; then
+      echo -e "  ⛔ ${COLOR_RED}ERROR:${CoR} $FIELD must be a number (got '$NEW_VALUE')."
+      exit 1
+    fi
+    json_value=$NEW_VALUE
+    ;;
+  ssl_forced | caching_enabled | block_exploits | allow_websocket_upgrade | http2_support | enabled | hsts_enabled | hsts_subdomains)
+    if [[ ! "$NEW_VALUE" =~ ^(true|false)$ ]]; then
+      echo -e "  ⛔ ${COLOR_RED}ERROR:${CoR} $FIELD must be true or false (got '$NEW_VALUE')."
+      exit 1
+    fi
+    json_value=$NEW_VALUE
+    ;;
+  domain_names)
+    # JSON array, or a comma-separated list: the full new list (not added to the current one)
+    if [[ "$NEW_VALUE" == \[* ]]; then
+      json_value=$(jq -ce 'if type == "array" and length > 0 and all(.[]; type == "string") then . else error end' <<<"$NEW_VALUE" 2>/dev/null) || json_value=""
+    else
+      json_value=$(jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0)) | reduce .[] as $d ([]; if any(.[]; . == $d) then . else . + [$d] end) | if length > 0 then . else error end' <<<"$NEW_VALUE" 2>/dev/null) || json_value=""
+    fi
+    if [ -z "$json_value" ]; then
+      echo -e "  ⛔ ${COLOR_RED}ERROR:${CoR} domain_names must be a comma-separated list or a JSON array of names."
+      exit 1
+    fi
+    ;;
+  locations | meta)
+    local want=array
+    [ "$FIELD" = "meta" ] && want=object
+    if ! json_value=$(jq -ce --arg t "$want" 'if type == $t then . else error end' <<<"$NEW_VALUE" 2>/dev/null); then
+      echo -e "  ⛔ ${COLOR_RED}ERROR:${CoR} $FIELD must be a JSON $want (it replaces the current value)."
+      exit 1
+    fi
+    ;;
+  *)
+    json_value=$(jq -n --arg v "$NEW_VALUE" '$v')
+    ;;
+  esac
+
+  # NPM patches only the fields sent: send just this one, the rest of the host stays as it is
+  UPDATED_DATA=$(jq -nc --arg field "$FIELD" --argjson v "$json_value" '{($field): $v}')
 
   #echo -e "\n 🔄 DEBUG: JSON Sent to API:\n$UPDATED_DATA\n"
 
@@ -4009,14 +4067,64 @@ host_ssl_disable() {
 }
 
 ################################
+# Access list rule helpers: one rule per address and one entry per user, order kept
+# (nginx applies the first matching allow/deny, NPM adds "deny all" after them).
+
+# acl_put_clients <clients json> <allow|deny|remove> <"ip1,ip2">
+#   allow/deny: a known address gets the new directive in place, a new one is appended
+#   remove: drops the address (warns when it is not in the list)
+acl_put_clients() {
+  local clients=$1 directive=$2 ip
+  local -a ips
+  clients=$(jq -c 'reduce .[] as $c ([]; if any(.[]; .address == $c.address) then . else . + [$c] end)' <<<"$clients")
+  IFS=',' read -ra ips <<<"$3"
+  for ip in "${ips[@]}"; do
+    ip=$(xargs <<<"$ip") # trim whitespace
+    [ -n "$ip" ] || continue
+    if [ "$directive" = "remove" ]; then
+      jq -e --arg ip "$ip" 'any(.[]; .address == $ip)' <<<"$clients" >/dev/null ||
+        echo -e "  ⚠️ ${COLOR_YELLOW}$ip is not in the access list${CoR}" >&2
+      clients=$(jq -c --arg ip "$ip" 'map(select(.address != $ip))' <<<"$clients")
+    else
+      clients=$(jq -c --arg ip "$ip" --arg d "$directive" '
+        if any(.[]; .address == $ip) then map(if .address == $ip then .directive = $d else . end)
+        else . + [{address: $ip, directive: $d}] end' <<<"$clients")
+    fi
+  done
+  echo "$clients"
+}
+
+# acl_put_user <items json> <username> <password>: a known user gets the new password in place
+acl_put_user() {
+  jq -c --arg u "$2" --arg p "$3" '
+    if any(.[]; .username == $u) then map(if .username == $u then .password = $p else . end)
+    else . + [{username: $u, password: $p}] end' <<<"$1"
+}
+
+# acl_remove_users <items json> <"user1,user2">: drops the users (warns when one is not in the list)
+acl_remove_users() {
+  local items=$1 user
+  local -a users
+  IFS=',' read -ra users <<<"$2"
+  for user in "${users[@]}"; do
+    user=$(xargs <<<"$user")
+    [ -n "$user" ] || continue
+    jq -e --arg u "$user" 'any(.[]; .username == $u)' <<<"$items" >/dev/null ||
+      echo -e "  ⚠️ ${COLOR_YELLOW}User $user is not in the access list${CoR}" >&2
+    items=$(jq -c --arg u "$user" 'map(select(.username != $u))' <<<"$items")
+  done
+  echo "$items"
+}
+
+################################
 # Create a new access list with various options
 # Usage:
 #   access_list_create <name> [options]
 # Options:
 #   --auth <username> <password>  Add basic authentication
 #   --access allow|deny <ip>      Add IP access rule (legacy syntax)
-#   --allow "ip1,ip2"            Add allowed IPs/ranges (comma-separated)
-#   --deny "ip1,ip2"             Add denied IPs/ranges (comma-separated)
+#   --allow "ip1,ip2"            Add allowed IPs/ranges (comma-separated, no duplicates)
+#   --deny "ip1,ip2"             Add denied IPs/ranges (comma-separated, no duplicates)
 #   --users "user1,user2"        Add users with password prompts (comma-separated)
 #   --satisfy any|all            Set satisfy condition (default: all)
 #   --pass-auth                  Enable pass auth
@@ -4061,10 +4169,7 @@ access_list_create() {
         echo -e "\n ⛔ ${COLOR_RED}ERROR: --auth requires username and password${CoR}"
         return 1
       fi
-      AUTH_ITEMS=$(echo "$AUTH_ITEMS" | jq --arg user "$2" --arg pass "$3" '. + [{
-                    username: $user,
-                    password: $pass
-                }]')
+      AUTH_ITEMS=$(acl_put_user "$AUTH_ITEMS" "$2" "$3")
       shift 3
       ;;
     --access)
@@ -4076,10 +4181,7 @@ access_list_create() {
         echo -e "\n ⛔ ${COLOR_RED}ERROR: Invalid access type. Must be 'allow' or 'deny'${CoR}"
         return 1
       fi
-      IP_CLIENTS=$(echo "$IP_CLIENTS" | jq --arg ip "$3" --arg dir "$2" '. + [{
-                    address: $ip,
-                    directive: $dir
-                }]')
+      IP_CLIENTS=$(acl_put_clients "$IP_CLIENTS" "$2" "$3")
       shift 3
       ;;
     --allow)
@@ -4087,15 +4189,7 @@ access_list_create() {
         echo -e "\n ⛔ ${COLOR_RED}ERROR: --allow requires IP addresses/ranges${CoR}"
         return 1
       fi
-      # Split comma-separated IPs and add each one
-      IFS=',' read -ra IPS <<<"$2"
-      for ip in "${IPS[@]}"; do
-        ip=$(echo "$ip" | xargs) # trim whitespace
-        IP_CLIENTS=$(echo "$IP_CLIENTS" | jq --arg ip "$ip" '. + [{
-                        address: $ip,
-                        directive: "allow"
-                    }]')
-      done
+      IP_CLIENTS=$(acl_put_clients "$IP_CLIENTS" allow "$2")
       shift 2
       ;;
     --deny)
@@ -4103,15 +4197,7 @@ access_list_create() {
         echo -e "\n ⛔ ${COLOR_RED}ERROR: --deny requires IP addresses/ranges${CoR}"
         return 1
       fi
-      # Split comma-separated IPs and add each one
-      IFS=',' read -ra IPS <<<"$2"
-      for ip in "${IPS[@]}"; do
-        ip=$(echo "$ip" | xargs) # trim whitespace
-        IP_CLIENTS=$(echo "$IP_CLIENTS" | jq --arg ip "$ip" '. + [{
-                        address: $ip,
-                        directive: "deny"
-                    }]')
-      done
+      IP_CLIENTS=$(acl_put_clients "$IP_CLIENTS" deny "$2")
       shift 2
       ;;
     --users)
@@ -4131,10 +4217,7 @@ access_list_create() {
           echo -e " ⛔ ${COLOR_RED}Empty password for $user: access list not changed${CoR}\n"
           return 1
         fi
-        AUTH_ITEMS=$(echo "$AUTH_ITEMS" | jq --arg user "$user" --arg pass "$password" '. + [{
-                        username: $user,
-                        password: $pass
-                    }]')
+        AUTH_ITEMS=$(acl_put_user "$AUTH_ITEMS" "$user" "$password")
       done
       shift 2
       ;;
@@ -4231,9 +4314,11 @@ access_list_create() {
 #   --name "new_name"            Update access list name
 #   --satisfy any|all           Update satisfaction mode
 #   --pass-auth true|false      Update password authentication
-#   --allow "ip1,ip2"           Add allowed IPs/ranges (comma-separated)
-#   --deny "ip1,ip2"            Add denied IPs/ranges (comma-separated)
-#   --users "user1,user2"       Add users with password prompts (comma-separated)
+#   --allow "ip1,ip2"           Add allowed IPs/ranges, or switch a known one to allow
+#   --deny "ip1,ip2"            Add denied IPs/ranges, or switch a known one to deny
+#   --remove "ip1,ip2"          Remove IP rules
+#   --users "user1,user2"       Add users, or set a new password for known ones (prompted)
+#   --remove-users "u1,u2"      Remove users
 access_list_update() {
   check_token_notverbose
 
@@ -4328,16 +4413,8 @@ access_list_update() {
           echo -e "\n ⛔ ${COLOR_RED}ERROR: --allow requires IP addresses/ranges${CoR}"
           return 1
         fi
-        # Split comma-separated IPs and add each one
-        IFS=',' read -ra IPS <<<"$2"
-        for ip in "${IPS[@]}"; do
-          ip=$(echo "$ip" | xargs) # trim whitespace
-          clients=$(echo "$clients" | jq --arg ip "$ip" '. + [{
-                            address: $ip,
-                            directive: "allow"
-                        }]')
-        done
-        echo -e "  ✅ Added allow rules for: ${COLOR_GREEN}$2${CoR}"
+        clients=$(acl_put_clients "$clients" allow "$2")
+        echo -e "  ✅ Allow rules set for: ${COLOR_GREEN}$2${CoR}"
         shift 2
         ;;
       --deny)
@@ -4345,16 +4422,8 @@ access_list_update() {
           echo -e "\n ⛔ ${COLOR_RED}ERROR: --deny requires IP addresses/ranges${CoR}"
           return 1
         fi
-        # Split comma-separated IPs and add each one
-        IFS=',' read -ra IPS <<<"$2"
-        for ip in "${IPS[@]}"; do
-          ip=$(echo "$ip" | xargs) # trim whitespace
-          clients=$(echo "$clients" | jq --arg ip "$ip" '. + [{
-                            address: $ip,
-                            directive: "deny"
-                        }]')
-        done
-        echo -e "  ✅ Added deny rules for: ${COLOR_GREEN}$2${CoR}"
+        clients=$(acl_put_clients "$clients" deny "$2")
+        echo -e "  ✅ Deny rules set for: ${COLOR_GREEN}$2${CoR}"
         shift 2
         ;;
       --users)
@@ -4374,12 +4443,27 @@ access_list_update() {
             echo -e " ⛔ ${COLOR_RED}Empty password for $user: access list not changed${CoR}\n"
             return 1
           fi
-          items=$(echo "$items" | jq --arg user "$user" --arg pass "$password" '. + [{
-                            username: $user,
-                            password: $pass
-                        }]')
+          items=$(acl_put_user "$items" "$user" "$password")
         done
-        echo -e "  ✅ Added users: ${COLOR_GREEN}$2${CoR}"
+        echo -e "  ✅ Users set (new password for existing ones): ${COLOR_GREEN}$2${CoR}"
+        shift 2
+        ;;
+      --remove)
+        if [ $# -lt 2 ]; then
+          echo -e "\n ⛔ ${COLOR_RED}ERROR: --remove requires IP addresses/ranges${CoR}"
+          return 1
+        fi
+        clients=$(acl_put_clients "$clients" remove "$2")
+        echo -e "  🗑️  Removed IP rules for: ${COLOR_GREEN}$2${CoR}"
+        shift 2
+        ;;
+      --remove-users)
+        if [ $# -lt 2 ]; then
+          echo -e "\n ⛔ ${COLOR_RED}ERROR: --remove-users requires a user list${CoR}"
+          return 1
+        fi
+        items=$(acl_remove_users "$items" "$2")
+        echo -e "  🗑️  Removed users: ${COLOR_GREEN}$2${CoR}"
         shift 2
         ;;
       -y) shift ;; # already read by the global pre-scan
@@ -4389,9 +4473,11 @@ access_list_update() {
         echo -e "     ${COLOR_GREEN}--name <new_name>${CoR}           Update access list name"
         echo -e "     ${COLOR_GREEN}--satisfy any|all${CoR}          Update satisfaction mode"
         echo -e "     ${COLOR_GREEN}--pass-auth true|false${CoR}     Update pass auth setting"
-        echo -e "     ${COLOR_GREEN}--allow \"ip1,ip2\"${CoR}         Update allowed IPs/ranges"
-        echo -e "     ${COLOR_GREEN}--deny \"ip1,ip2\"${CoR}          Update denied IPs/ranges"
-        echo -e "     ${COLOR_GREEN}--users \"user1,user2\"${CoR}     Update list of users"
+        echo -e "     ${COLOR_GREEN}--allow \"ip1,ip2\"${CoR}         Add allowed IPs/ranges (or switch to allow)"
+        echo -e "     ${COLOR_GREEN}--deny \"ip1,ip2\"${CoR}          Add denied IPs/ranges (or switch to deny)"
+        echo -e "     ${COLOR_GREEN}--remove \"ip1,ip2\"${CoR}        Remove IP rules"
+        echo -e "     ${COLOR_GREEN}--users \"user1,user2\"${CoR}     Add users or change their password"
+        echo -e "     ${COLOR_GREEN}--remove-users \"u1,u2\"${CoR}    Remove users"
         return 1
         ;;
       esac
@@ -4399,7 +4485,7 @@ access_list_update() {
   else
     # Interactive mode if no arguments provided
     echo -e "\n${COLOR_CYAN}No arguments provided, using current values.${CoR}"
-    echo -e "💡 ${COLOR_YELLOW}Tip: Use --name, --satisfy, --auth-type, or --pass-auth options for non-interactive updates${CoR}"
+    echo -e "💡 ${COLOR_YELLOW}Tip: Use --name, --satisfy, --pass-auth, --allow, --deny, --remove, --users or --remove-users${CoR}"
   fi
 
   # Prepare the JSON payload using jq for proper formatting (same structure as create)
@@ -5948,6 +6034,7 @@ while [[ "$#" -gt 0 ]]; do
       --forward-scheme | -f)
         if [[ -n "$2" && "$2" =~ ^(http|https)$ ]]; then
           FORWARD_SCHEME="$2"
+          HOST_OPTS_SET+=" --forward-scheme"
           shift 2
         else
           echo -e "\n ⛔ ${COLOR_RED}--forward-scheme must be 'http' or 'https'${CoR}"
@@ -5957,6 +6044,7 @@ while [[ "$#" -gt 0 ]]; do
       --http-code)
         if [[ -n "$2" && "$2" =~ ^(301|302|303|307|308)$ ]]; then
           FORWARD_HTTP_CODE="$2"
+          HOST_OPTS_SET+=" --http-code"
           shift 2
         else
           echo -e "\n ⛔ ${COLOR_RED}--http-code must be 301, 302, 303, 307, or 308${CoR}"
@@ -5966,6 +6054,7 @@ while [[ "$#" -gt 0 ]]; do
       --preserve-path)
         if [[ -n "$2" && "$2" =~ ^(true|false)$ ]]; then
           PRESERVE_PATH="$2"
+          HOST_OPTS_SET+=" --preserve-path"
           shift 2
         else
           echo -e "\n ⛔ ${COLOR_RED}--preserve-path must be 'true' or 'false'${CoR}"
@@ -5975,6 +6064,7 @@ while [[ "$#" -gt 0 ]]; do
       -b | --block-exploits)
         if [[ -n "$2" && "$2" =~ ^(true|false)$ ]]; then
           BLOCK_EXPLOITS="$2"
+          HOST_OPTS_SET+=" --block-exploits"
           shift 2
         else
           echo -e "\n ⛔ ${COLOR_RED}--block-exploits must be 'true' or 'false'${CoR}"
@@ -5984,6 +6074,7 @@ while [[ "$#" -gt 0 ]]; do
       -a | --advanced-config)
         if [[ -n "$2" && "$2" != -* ]]; then
           ADVANCED_CONFIG="$2"
+          HOST_OPTS_SET+=" --advanced-config"
           shift 2
         else
           echo -e "\n ⛔ ${COLOR_RED}--advanced-config requires a value${CoR}"

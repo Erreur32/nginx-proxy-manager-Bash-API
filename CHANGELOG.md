@@ -2,6 +2,28 @@
 
 All notable changes to the npm-api.sh script will be documented in this file.
 
+## [3.7.2] - 2026-12-13
+
+Update commands no longer pile up or wipe data. Every command was tested on a throwaway NPM 2.17.0 container (96 checks; v3.7.1 failed 21 of them).
+
+### 🆕 New Options
+
+- **`--access-list-update --remove "ip1,ip2"`** removes IP rules, **`--remove-users "u1,u2"`** removes users. Until now nothing could be taken out of an access list.
+
+### 🐛 Fixes
+
+- **Access lists: `--allow` / `--deny` piled up rules.** The same address could be added twice, or be both allowed and denied (nginx then applies the first one and ignores the other). Each address is now listed once: a known one gets the new directive in place, a new one is appended. Same for `--access-list-create` (`--allow`, `--deny`, `--access`).
+- **Access lists: `--users` / `--auth` on a known user added a second entry**: it now sets the new password of that user.
+- **`--redirect-host-create` on an existing domain wiped the host**: it sent every field, so the other domains were dropped and the HTTP code, preserve path, block exploits and advanced config went back to their defaults. Only the options given are sent now (`-b/--block-exploits` and `-a/--advanced-config` included).
+- **`--dead-host-create` on an existing domain dropped the host's other domains.**
+- **`--host-update` sent every value as text**: `domain_names`, `locations` and `meta` were refused by NPM, so a domain could not be added to or removed from a proxy host. Values are now checked and typed (numbers, `true`/`false`, a comma-separated list or JSON array for `domain_names`, JSON for `locations` and `meta`), only the changed field is sent, and an unknown host ID gives a clear error.
+- **`--host-list-full` printed a stream of objects** (and nothing at all with no host): it now prints one JSON array, as documented.
+
+### 📝 Documentation
+
+- `--help`: access-list options say "Add" instead of "Update", the create options `--auth` / `--access` are listed, the redirect options `--block-exploits` / `--advanced-config` are listed, and the update behaviour of redirect and dead hosts is explained. The update tip no longer mentions a non-existent `--auth-type` option.
+- README: options block regenerated from `--help` (the `--backup-host` lines were missing), access-list examples, `--host-update` value rules; the field table listed `meta.letsencrypt_agree` / `meta.dns_challenge`, which were never accepted.
+
 ## [3.7.1] - 2026-11-15
 
 Last batch of the full audit: cleanup.
