@@ -1,0 +1,60 @@
+name: Release
+
+# On a version tag (vX.Y.Z): check that the version files agree with the tag, then publish the
+# GitHub release with the CHANGELOG section as notes. --check-update only sees published releases
+# (a bare tag is invisible to it), so the release must never be forgotten.
+# A release that already exists (made by hand) is left as it is.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Check version and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that VERSION, CHANGELOG and README match the tag
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          fail=0
+          version=$(sed -n 's/^VERSION="\(.*\)"/\1/p' npm-api.sh | head -n 1)
+          if [ "$version" != "$tag" ]; then
+            echo "::error file=npm-api.sh::VERSION is \"$version\", the tag is v$tag"
+            fail=1
+          fi
+          if ! grep -q "^## \[$tag\]" CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::no \"## [$tag]\" section"
+            fail=1
+          fi
+          for ref in "CLI Script v$tag" "Script Info:  $tag" "badge/version-v$tag-blue" "releases/tag/v$tag"; do
+            if ! grep -qF "$ref" README.md; then
+              echo "::error file=README.md::missing \"$ref\" (title, Script Info, badge or release link)"
+              fail=1
+            fi
+          done
+          exit "$fail"
+
+      - name: Release notes from the CHANGELOG section
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          awk -v head="## [$tag]" 'index($0, head) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md >notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error file=CHANGELOG.md::the [$tag] section is empty"
+            exit 1
+          fi
+          cat notes.md
+
+      - name: Publish the GitHub release (skipped if it already exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists: left unchanged"
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          fi
