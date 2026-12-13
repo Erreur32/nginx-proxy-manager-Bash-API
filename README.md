@@ -5,7 +5,7 @@
 [![Issues][issues-shield]][issue]
 [![Stargazers][stars-shield]][stars]
 
-# Nginx Proxy Manager CLI Script v3.7.1 🚀
+# Nginx Proxy Manager CLI Script v3.7.2 🚀
 
 ## Description
 
@@ -133,6 +133,8 @@ API_PASS="changeme"
   --check-token                           Check current token info
   --check-update                          🆕 Check GitHub for a newer script version
   --backup                                💾 Backup All configurations to a different files in $DATA_DIR
+  --backup-host [id]                      📦 Backup  One proxy host (with SSL cert), or all if no id
+  --backup-host-list                      📋 List    Available per-host proxy backups
 
  Proxy Host Management:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -161,6 +163,7 @@ API_PASS="changeme"
   --host-delete  🆔                       Delete Proxy host by ID
   --host-update  🆔 [field]=value         Update One specific field of an existing proxy host by ID
                                           (eg., --host-update 42 forward_host=foobar.local)
+                                          (domain_names=a.com,b.com sets the full list; locations and meta take JSON)
 
   --host-acl-enable  🆔 access_list_id    Enable ACL for Proxy host by ID with Access List ID
   --host-acl-disable 🆔                   Disable ACL for Proxy host by ID
@@ -196,9 +199,13 @@ API_PASS="changeme"
        --forward-scheme http|https        Scheme (default: http)
        --http-code      301|302|307...    HTTP redirect code (default: 301)
        --preserve-path  true|false        Keep URI path (default: false)
+       --block-exploits true|false        Block common exploits (default: true)
+       --advanced-config string           Custom nginx config
+     Existing domain: updated in place, only the options given change (other domains and SSL kept)
   --redirect-host-enable  🆔              Enable Redirection Host by ID
   --redirect-host-disable 🆔              Disable Redirection Host by ID
   --redirect-host-delete  🆔              Delete Redirection Host by ID
+
 
  Stream Host Management (TCP/UDP forwarding):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -216,6 +223,7 @@ API_PASS="changeme"
   --stream-host-disable 🆔                Disable Stream Host by ID
   --stream-host-delete  🆔                Delete Stream Host by ID
 
+
  Dead Host (404) Management:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   --dead-host-list                        List all Dead Hosts (404)
@@ -229,6 +237,7 @@ API_PASS="changeme"
        --hsts true|false                  Enable HSTS (default: false)
        --hsts-subdomains true|false       HSTS subdomains (default: false)
        --advanced-config string           Custom nginx config
+     Existing domain: updated in place, only the options given change (other domains kept)
   --dead-host-enable  🆔                  Enable Dead Host by ID
   --dead-host-disable 🆔                  Disable Dead Host by ID
   --dead-host-delete  🆔                  Delete Dead Host by ID
@@ -246,14 +255,18 @@ API_PASS="changeme"
                                            • --users "user1,user2"        List of users (comma-separated)
                                            • --allow "ip1,ip2"            List of allowed IPs/ranges
                                            • --deny "ip1,ip2"             List of denied IPs/ranges
+                                           • --auth user password         Add one user (password on the command line)
+                                           • --access allow|deny ip       Add one IP rule
   --access-list-delete 🆔                 Delete Access List by access ID
   --access-list-update 🆔                 Update Access List by access ID with options:
                                            • --name "new_name"            New name for the access list
                                            • --satisfy [any|all]          Update satisfaction mode
                                            • --pass-auth [true|false]     Update password authentication
-                                           • --users "user1,user2"        Update list of users
-                                           • --allow "ip1,ip2"            Update allowed IPs/ranges
-                                           • --deny "ip1,ip2"             Update denied IPs/ranges
+                                           • --users "user1,user2"        Add users, or change their password
+                                           • --remove-users "u1,u2"       Remove users
+                                           • --allow "ip1,ip2"            Add allowed IPs/ranges (a known IP switches to allow)
+                                           • --deny "ip1,ip2"             Add denied IPs/ranges (a known IP switches to deny)
+                                           • --remove "ip1,ip2"           Remove IP rules
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   --examples                              🔖 Examples commands, more explicits
@@ -374,7 +387,11 @@ API_PASS="changeme"
      --deny "10.0.0.50,172.16.1.100"
 
    # Update an existing access list
-   ./npm-api.sh --access-list-update 42
+   ./npm-api.sh --access-list-update 42 --name "office"
+   # Add or switch IP rules (no duplicates; a known IP given to --deny becomes deny, in place)
+   ./npm-api.sh --access-list-update 42 --allow "10.0.0.0/8" --deny "10.0.0.50"
+   # Remove IP rules and users
+   ./npm-api.sh --access-list-update 42 --remove "10.0.0.50" --remove-users "bob"
    # Delete an access list (with confirmation)
    ./npm-api.sh --access-list-delete 42
    # Delete an access list (skip confirmation)
@@ -677,7 +694,10 @@ Simply specify the **proxy host ID** and the **field you want to update**, like 
 
 ```bash
 ./npm-api.sh --host-update 42 forward_host=new.backend.local
+./npm-api.sh --host-update 42 domain_names=app.example.com,www.app.example.com
 ```
+
+Only the field given is sent: everything else on the host stays as it is. Values are checked before sending: numbers for ports and IDs, `true`/`false` for booleans, a comma-separated list or a JSON array for `domain_names` (it replaces the whole list), JSON for `locations` (array) and `meta` (object).
 
 | Field Name                | Type      | Description                                         |
 | ------------------------- | --------- | --------------------------------------------------- |
@@ -688,14 +708,16 @@ Simply specify the **proxy host ID** and the **field you want to update**, like 
 | `enabled`                 | `boolean` | Whether the proxy is enabled (`true` or `false`).   |
 | `ssl_forced`              | `boolean` | Redirect all HTTP requests to HTTPS.                |
 | `certificate_id`          | `integer` | The ID of the SSL certificate to use.               |
-| `meta.letsencrypt_agree`  | `boolean` | Agree to Let's Encrypt TOS (`true` or `false`).     |
-| `meta.dns_challenge`      | `boolean` | Use DNS challenge for SSL cert (`true` or `false`). |
+| `meta`                    | `object`  | Raw NPM meta object (JSON, replaces the current).   |
 | `allow_websocket_upgrade` | `boolean` | Enable WebSocket support (`true` or `false`).       |
 | `http2_support`           | `boolean` | Enable HTTP/2 (`true` or `false`).                  |
 | `caching_enabled`         | `boolean` | Enable caching (`true` or `false`).                 |
 | `block_exploits`          | `boolean` | Block known exploits (`true` or `false`).           |
 | `advanced_config`         | `string`  | Custom Nginx directives (multiline string).         |
-| `locations`               | `array`   | Custom location blocks (advanced use).              |
+| `locations`               | `array`   | Custom location blocks (JSON, replaces the list).   |
+| `access_list_id`          | `integer` | Access list ID (`0` = none).                        |
+| `hsts_enabled`            | `boolean` | Enable HSTS (`true` or `false`).                    |
+| `hsts_subdomains`         | `boolean` | HSTS on subdomains (`true` or `false`).             |
 
 </details>
 
@@ -719,7 +741,7 @@ Some info of settings in the script with `./npm-api.sh --info`
  ✅ Token is valid
  📅 Expires: 2026-03-14T10:24:56.267Z
 
- Script Info:  3.7.1
+ Script Info:  3.7.2
  Script Variables Information:
  Config      : /home/tools/Project/nginx_proxy/npm-api.conf
  BASE  URL   : http://127.0.0.1:8099/api
@@ -865,8 +887,8 @@ MIT License - see the [LICENSE.md][license] file for details
 [license]: https://github.com/Erreur32/nginx-proxy-manager-Bash-API/blob/main/LICENSE.md
 [maintenance-shield]: https://img.shields.io/maintenance/yes/2024.svg
 [project-stage-shield]: https://img.shields.io/badge/project%20stage-stable-green.svg
-[release-shield]: https://img.shields.io/badge/version-v3.7.1-blue.svg
-[release]: https://github.com/Erreur32/nginx-proxy-manager-Bash-API/releases/tag/v3.7.1
+[release-shield]: https://img.shields.io/badge/version-v3.7.2-blue.svg
+[release]: https://github.com/Erreur32/nginx-proxy-manager-Bash-API/releases/tag/v3.7.2
 [contributors-shield]: https://img.shields.io/github/contributors/Erreur32/nginx-proxy-manager-Bash-API.svg
 [license-shield]: https://img.shields.io/github/license/Erreur32/nginx-proxy-manager-Bash-API.svg
 [issues-shield]: https://img.shields.io/github/issues/Erreur32/nginx-proxy-manager-Bash-API.svg
